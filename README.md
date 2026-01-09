@@ -9,7 +9,7 @@ Features
 
 Build
 ```bash
-g++ HangMan.cpp -o HangMan.exe
+g++  -o HangMan HangMan.cpp
 ```
 
 Run
