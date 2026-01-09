@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <random>
 #include <cctype>
+#include <chrono>
 
 using namespace std;
 
@@ -54,8 +55,11 @@ string pickRandomWord(const vector<vector<string>> &pools, int modeIndex) {
     if (idx >= (int)pools.size()) idx = (int)pools.size() - 1;
     const vector<string> &pool = pools[idx];
     if (pool.empty()) return string("hangman");
-    static random_device rd;
-    static mt19937 gen(rd());
+    static mt19937 gen([]{
+        unsigned long seed = (unsigned long)chrono::high_resolution_clock::now().time_since_epoch().count();
+        seed ^= (unsigned long)random_device{}();
+        return mt19937(seed);
+    }());
     uniform_int_distribution<size_t> dist(0, pool.size() - 1);
     return pool[dist(gen)];
 }
@@ -69,12 +73,15 @@ void displayMasked(const string &word, const set<char> &guessed) {
     cout << "\n";
 }
 
-int playGame(const string &word) {
+int playGame(const string &word, int maxWrong, int maxHints) {
     string lower = word;
     transform(lower.begin(), lower.end(), lower.begin(), ::tolower);
     set<char> guessed;
-    const int maxWrong = 6;
     int wrong = 0;
+
+    int hintsLeft = maxHints;
+
+    cout << "Hints allowed: " << maxHints << " (type '?' to reveal a letter)\n";
 
     while (true) {
         displayMasked(lower, guessed);
@@ -83,20 +90,38 @@ int playGame(const string &word) {
         for (char ch : lower) if (!guessed.count(ch)) { allRevealed = false; break; }
         if (allRevealed) { cout << "\nYou Win! Word: " << lower << "\n"; return 0; }
 
-        cout << "\nEnter a letter: ";
-        char guess;
-        cin >> guess;
-        guess = tolower(guess);
+        cout << "\nEnter a letter (or '?' for hint): ";
+        string input;
+        cin >> input;
+        if (input.empty()) { cout << "Please enter input.\n"; continue; }
+
+        if (input.size() == 1 && input[0] == '?') {
+            if (hintsLeft <= 0) { cout << "No hints left.\n"; continue; }
+            vector<int> unrevealed;
+            for (int i = 0; i < (int)lower.size(); ++i) if (!guessed.count(lower[i])) unrevealed.push_back(i);
+            if (unrevealed.empty()) { cout << "Nothing to reveal.\n"; continue; }
+            static mt19937 hintGen((unsigned)chrono::high_resolution_clock::now().time_since_epoch().count() ^ (unsigned)random_device{}());
+            uniform_int_distribution<size_t> d(0, unrevealed.size() - 1);
+            int idx = unrevealed[d(hintGen)];
+            char reveal = lower[idx];
+            guessed.insert(reveal);
+            hintsLeft--;
+            cout << "Hint revealed: '" << reveal << "'  (hints left: " << hintsLeft << ")\n";
+            continue;
+        }
+
+        char guess = tolower(input[0]);
         if (!isalpha(guess)) { cout << "Please enter a letter.\n"; continue; }
         if (guessed.count(guess)) { cout << "Already guessed.\n"; continue; }
 
         if (lower.find(guess) != string::npos) {
             guessed.insert(guess);
-            cout << "Good!\n";
+            cout << "Good!  Hints left: " << hintsLeft << "\n";
         } else {
             wrong++;
-            cout << "Wrong! (" << wrong << "/" << maxWrong << ")\n";
             guessed.insert(guess);
+            cout << "Wrong! (" << wrong << "/" << maxWrong << ")";
+            cout << "  Hints left: " << hintsLeft << "\n";
         }
 
         if (wrong >= maxWrong) {
@@ -110,5 +135,19 @@ int main() {
     auto pools = initPools();
     int mode = selectMode();
     string word = pickRandomWord(pools, mode);
-    return playGame(word);
+    int n = (int)word.size();
+    int maxWrong = 6;
+    if (mode == 0) maxWrong = max(1, n * 3);
+    else if (mode == 1) maxWrong = max(1, (n - 1) * 3);
+    else maxWrong = max(1, n * 2);
+
+    int baseHints = n / 3;
+    int maxHints = baseHints;
+    if (mode == 0 || mode == 1) {
+        if (maxHints < 2) maxHints = 2;
+    } else {
+        if (maxHints < 1) maxHints = 1;
+    }
+
+    return playGame(word, maxWrong, maxHints);
 }
